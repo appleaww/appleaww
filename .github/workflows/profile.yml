@@ -96,17 +96,79 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
           mkdir -p assets
+
           for image in gitblock metrics; do
             file="$RUNNER_TEMP/profile-images/$image.svg"
             test -s "$file"
             install -m 0644 "$file" "assets/$image.svg"
           done
-          git add --force -- assets/gitblock.svg assets/metrics.svg
+
+          node <<'JS'
+          const fs = require('node:fs')
+
+          function dark(name, css) {
+            const svg = fs.readFileSync('assets/' + name + '.svg', 'utf8')
+            const end = svg.lastIndexOf('</svg>')
+
+            if (end < 0) throw Error('Invalid SVG: ' + name)
+
+            fs.writeFileSync(
+              'assets/' + name + '-dark.svg',
+              svg.slice(0, end) + '<style>' + css + '</style>' + svg.slice(end)
+            )
+          }
+
+          dark('gitblock', `
+            .fill-bg { fill: #0d1117 }
+            .stroke-bg { stroke: #0d1117 }
+
+            .fill-fg, .fill-strong {
+              fill: #f0f6fc
+            }
+
+            .stroke-fg { stroke: #f0f6fc }
+            .fill-weak { fill: #adb9c6 }
+            .stroke-weak { stroke: #687889 }
+
+            .radar {
+              fill: #49f7be;
+              stroke: #49f7be;
+            }
+
+            .cont-top-bg-0 { fill: #303b48 }
+            .cont-left-bg-0 { fill: #212a35 }
+            .cont-right-bg-0 { fill: #19212c }
+
+            .cont-top-fg-0,
+            .cont-left-fg-0,
+            .cont-right-fg-0 {
+              fill: #526170
+            }
+          `)
+
+          dark('metrics', `
+            foreignObject * {
+              color: #d3dce6 !important;
+            }
+
+            foreignObject h2,
+            foreignObject h2 *,
+            foreignObject h3 {
+              color: #49f7be !important;
+            }
+          `)
+          JS
+
+          git add -f -- assets/gitblock.svg assets/gitblock-dark.svg assets/metrics.svg assets/metrics-dark.svg
+
           if git diff --cached --quiet; then
             exit 0
           fi
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Update GitHub profile charts"
+
+          git commit -m "Update light and dark profile charts"
           git push
