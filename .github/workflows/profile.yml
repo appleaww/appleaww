@@ -1,0 +1,116 @@
+name: Profile stats
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 2 * * *"
+  push:
+    paths:
+      - ".github/workflows/profile.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: profile-stats
+  cancel-in-progress: false
+
+jobs:
+  render:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Check Metrics configuration
+        env:
+          HAS_TOKEN: ${{ secrets.METRICS_TOKEN != '' }}
+        run: |
+          if [ "$HAS_TOKEN" != "true" ]; then
+            echo "::error::Добавь METRICS_TOKEN в Settings → Secrets and variables → Actions"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Render annual GitBlock calendar
+        uses: yoshi389111/github-profile-3d-contrib@v0.9.3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          USERNAME: ${{ github.repository_owner }}
+
+      - name: Render calendar and languages
+        uses: lowlighter/metrics@v3.34
+        with:
+          user: ${{ github.repository_owner }}
+          token: ${{ secrets.METRICS_TOKEN }}
+          output_action: none
+          filename: metrics.svg
+          base: ""
+          config_timezone: Europe/Moscow
+          config_display: columns
+          config_order: isocalendar, languages
+          plugin_isocalendar: "yes"
+          plugin_isocalendar_duration: half-year
+          plugin_languages: "yes"
+          plugin_languages_sections: most-used
+          plugin_languages_limit: 8
+          plugin_languages_details: bytes-size, percentage
+          plugin_languages_other: "yes"
+          plugins_errors_fatal: "yes"
+
+      - name: Collect profile images
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/profile-images"
+          cp profile-3d-contrib/profile-gitblock.svg "$RUNNER_TEMP/profile-images/gitblock.svg"
+          sudo cat /metrics_renders/metrics.svg > "$RUNNER_TEMP/profile-images/metrics.svg"
+          for image in gitblock metrics; do
+            grep -q '<svg' "$RUNNER_TEMP/profile-images/$image.svg"
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: profile-images
+          path: ${{ runner.temp }}/profile-images/*.svg
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: render
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: profile-images
+          path: ${{ runner.temp }}/profile-images
+
+      - name: Publish changed images
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p assets
+          for image in gitblock metrics; do
+            file="$RUNNER_TEMP/profile-images/$image.svg"
+            test -s "$file"
+            install -m 0644 "$file" "assets/$image.svg"
+          done
+          git add --force -- assets/gitblock.svg assets/metrics.svg
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update GitHub profile charts"
+          git push
