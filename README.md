@@ -45,3 +45,20 @@
          alt="Most Used Languages" />
   </picture>
 </div>
+
+
+```yaml
+name: Artem Moroz
+role: DevOps Intern
+education: HSE University
+major: DevSecOps
+
+interests:
+  - DevOps & Site Reliability Engineering
+  - System Design
+  - Infrastructure Automation
+  - Kubernetes
+  - Cloud Infrastructure
+
+currently: Building my own DevOps homelab
+```
